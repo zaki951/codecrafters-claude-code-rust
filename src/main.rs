@@ -1,7 +1,7 @@
 use async_openai::{Client, config::OpenAIConfig};
 use clap::Parser;
 use serde_json::{Value, json};
-use std::{env, process};
+use std::{env, process::{self, Command}};
 
 #[derive(Parser)]
 #[command(author, version, about)]
@@ -36,18 +36,35 @@ fn get_tool_capability() -> Vec<Value> {
                 "name": "Write",
                 "description": "Write content to a file",
                 "parameters": {
-                "type": "object",
-                "required": ["file_path", "content"],
-                "properties": {
-                    "file_path": {
-                    "type": "string",
-                    "description": "The path of the file to write to"
-                    },
-                    "content": {
-                    "type": "string",
-                    "description": "The content to write to the file"
+                    "type": "object",
+                    "required": ["file_path", "content"],
+                    "properties": {
+                        "file_path": {
+                            "type": "string",
+                        "   description": "The path of the file to write to"
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "The content to write to the file"
+                        }
                     }
                 }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "Bash",
+                "description": "Execute a shell command",
+                "parameters": {
+                    "type": "object",
+                    "required": ["command"],
+                    "properties": {
+                        "command": {
+                            "type": "string",
+                            "description": "The command to execute"
+                        }
+                    }
                 }
             }
         })
@@ -136,6 +153,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "tool_call_id":first_tool_call["id"],
                         "content":content
                     }));
+                },
+                "Bash" => {
+                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
+                    let parsed: Value = serde_json::from_str(arg).map_err(|e| format!("invalid JSON: {e}"))?;
+                    let command = parsed["command"].as_str().ok_or("command missing")?;
+
+                    let out = Command::new("sh").args(["-c", command]).output()?;
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    let content = format!("{}{}", stdout, stderr);
+
+                    message.push(json!({
+                        "role":"tool",
+                        "tool_call_id":first_tool_call["id"],
+                        "content": content
+                    }));
                 }
                 _ => unimplemented!("Unssupported function"),
             }
@@ -145,18 +178,3 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-
-
-
-// fn do_read_tool() {
-
-//     Executing the Read Tool
-// When you detect a tool_calls array in the response:
-
-// Extract the tool call: Get the message from the first choice, then extract the first tool call from the tool_calls array.
-// Parse the function name: Read the function name to determine which tool to execute.
-// Parse the arguments: Parse the function arguments as a JSON string to get the parameters.
-// Execute the tool: Your program must perform the action requested. For the Read tool, use your language's file system library to read the file at the requested file_path.
-// Output the result: Print the tool execution result. For the Read tool, print the raw file contents to stdout.
-// If there is no tool_calls array in the response, print the message content like in previous stages.
-// }
