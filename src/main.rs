@@ -1,7 +1,6 @@
 use async_openai::{Client, config::OpenAIConfig};
 use clap::Parser;
 use serde_json::{Value, json};
-use core::panic;
 use std::{env, process};
 
 #[derive(Parser)]
@@ -49,45 +48,57 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
     ];
-
-
-    #[allow(unused_variables)]
-    let response: Value = client
-        .chat()
-        .create_byot(json!({
-            "messages": [
-                {
-                    "role": "user",
-                    "content": args.prompt
-                }
-            ],
-            "tools" : tools,
-            "model": "anthropic/claude-haiku-4.5",
-        }))
-        .await?;
-    
-    let first_tool_call = &response["choices"][0]["message"]["tool_calls"][0];
-    let func_name = first_tool_call["function"]["name"].as_str();
-    if let Some(name) = func_name {
-        match name {
-            "Read" => {
-                let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
-                let parsed: serde_json::Value = serde_json::from_str(arg)
-                    .map_err(|e| format!("invlaid JSON: {e}"))?;
-                let filename = parsed["file_path"]
-                    .as_str()
-                    .ok_or("file_path missing")?;
-                let content = tokio::fs::read_to_string(filename).await?;
+    let mut message=  vec![json!({
+        "role": "user",
+        "content": args.prompt
+    })];
+    loop {
+        #[allow(unused_variables)]
+        let response: Value = client
+            .chat()
+            .create_byot(json!({
+                "messages": message,
+                "tools" : tools,
+                "model": "anthropic/claude-haiku-4.5",
+            }))
+            .await?;
+        let choice = &response["choices"][0]["message"];
+        let tool_calls = &response["choices"][0]["message"]["tool_calls"];
+        message.push(response["choices"][0]["message"].clone());
+        if tool_calls.is_null() || !tool_calls.is_array() {
+            if let Some(content) = choice["content"].as_str() {
                 println!("{}", content);
-            },
-            _ => unimplemented!("Unssupported function"),
+            }
+            break;
         }
-    }
+        let first_tool_call = &tool_calls[0];
+        let func_name = first_tool_call["function"]["name"].as_str();
+     
+        if let Some(name) = func_name {
+            match name {
+                "Read" => {
+                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
+                    let parsed: serde_json::Value = serde_json::from_str(arg)
+                    .map_err(|e| format!("invlaid JSON: {e}"))?;
+                    let filename = parsed["file_path"]
+                        .as_str()
+                        .ok_or("file_path missing")?;
+                    let content = tokio::fs::read_to_string(filename).await?;
+                    // . Add each tool call result to your messages array.
+                    message.push(json!({
+                        "role":"tool",
+                        "tool_call_id":first_tool_call["id"],
+                        "content":content
+                    }));
+                    dbg!(); 
 
-    if let Some(content) = response["choices"][0]["message"]["content"].as_str() {
-        println!("{}", content);
+                },
+                _ => unimplemented!("Unssupported function"),
+            }
+        }
+    
+        
     }
-
     Ok(())
 }
 
