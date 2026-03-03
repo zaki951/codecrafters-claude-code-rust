@@ -29,6 +29,27 @@ fn get_tool_capability() -> Vec<Value> {
                     "required": ["file_path"]
                 }
             }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "Write",
+                "description": "Write content to a file",
+                "parameters": {
+                "type": "object",
+                "required": ["file_path", "content"],
+                "properties": {
+                    "file_path": {
+                    "type": "string",
+                    "description": "The path of the file to write to"
+                    },
+                    "content": {
+                    "type": "string",
+                    "description": "The content to write to the file"
+                    }
+                }
+                }
+            }
         })
     ]
 }
@@ -85,7 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "Read" => {
                     let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
                     let parsed: serde_json::Value = serde_json::from_str(arg)
-                    .map_err(|e| format!("invlaid JSON: {e}"))?;
+                        .map_err(|e| format!("invlaid JSON: {e}"))?;
                     let filename = parsed["file_path"]
                         .as_str()
                         .ok_or("file_path missing")?;
@@ -97,6 +118,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "content":content
                     }));
                 },
+                "Write" => {
+                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
+                    let parsed: serde_json::Value = serde_json::from_str(arg)
+                        .map_err(|e| format!("invlaid JSON: {e}"))?;
+                    let filename = parsed["file_path"]
+                        .as_str()
+                        .ok_or("file_path missing")?;
+                    let content = parsed["content"]
+                        .as_str()
+                        .ok_or("file_path missing")?;
+                       
+                    tokio::fs::write(filename, content).await?;
+                    // . Add each tool call result to your messages array.
+                    message.push(json!({
+                        "role":"tool",
+                        "tool_call_id":first_tool_call["id"],
+                        "content":content
+                    }));
+                }
                 _ => unimplemented!("Unssupported function"),
             }
         }
