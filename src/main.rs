@@ -11,6 +11,28 @@ struct Args {
 }
 
 
+fn get_tool_capability() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "function",
+            "function": {
+                "name": "Read",
+                "description": "Read and return the contents of a file",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "file_path": {
+                            "type": "string",
+                            "description": "The path to the file to read"
+                        }
+                    },
+                    "required": ["file_path"]
+                }
+            }
+        })
+    ]
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
@@ -29,51 +51,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let client = Client::with_config(config);
 
-    let tools = vec![
-        json!({
-            "type": "function",
-            "function": {
-                "name": "Read",
-                "description": "Read and return the contents of a file",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "file_path": {
-                            "type": "string",
-                            "description": "The path to the file to read"
-                        }
-                    },
-                    "required": ["file_path"]
-                }
-            }
-        })
-    ];
+
     let mut message=  vec![json!({
         "role": "user",
         "content": args.prompt
     })];
+
     loop {
-        #[allow(unused_variables)]
         let response: Value = client
             .chat()
             .create_byot(json!({
                 "messages": message,
-                "tools" : tools,
+                "tools" : get_tool_capability(),
                 "model": "anthropic/claude-haiku-4.5",
             }))
             .await?;
+     
         let choice = &response["choices"][0]["message"];
         let tool_calls = &response["choices"][0]["message"]["tool_calls"];
+        let first_tool_call = &tool_calls[0];
+        let func_name = first_tool_call["function"]["name"].as_str();
+     
         message.push(response["choices"][0]["message"].clone());
+       
         if tool_calls.is_null() || !tool_calls.is_array() {
             if let Some(content) = choice["content"].as_str() {
                 println!("{}", content);
             }
             break;
         }
-        let first_tool_call = &tool_calls[0];
-        let func_name = first_tool_call["function"]["name"].as_str();
-     
         if let Some(name) = func_name {
             match name {
                 "Read" => {
@@ -90,8 +96,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "tool_call_id":first_tool_call["id"],
                         "content":content
                     }));
-                    dbg!(); 
-
                 },
                 _ => unimplemented!("Unssupported function"),
             }
