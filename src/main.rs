@@ -41,7 +41,7 @@ fn get_tool_capability() -> Vec<Value> {
                     "properties": {
                         "file_path": {
                             "type": "string",
-                        "   description": "The path of the file to write to"
+                            "description": "The path of the file to write to"
                         },
                         "content": {
                             "type": "string",
@@ -107,70 +107,65 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
      
         let choice = &response["choices"][0]["message"];
         let tool_calls = &response["choices"][0]["message"]["tool_calls"];
-        let first_tool_call = &tool_calls[0];
-        let func_name = first_tool_call["function"]["name"].as_str();
-     
+
         message.push(response["choices"][0]["message"].clone());
-       
+
         if tool_calls.is_null() || !tool_calls.is_array() {
             if let Some(content) = choice["content"].as_str() {
                 println!("{}", content);
             }
             break;
         }
-        if let Some(name) = func_name {
+
+        for call in tool_calls.as_array().unwrap() {
+            let name = call["function"]["name"].as_str().unwrap_or("");
+            let arg = call["function"]["arguments"].as_str().unwrap_or("{}");
+
             match name {
                 "Read" => {
-                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
                     let parsed: serde_json::Value = serde_json::from_str(arg)
-                        .map_err(|e| format!("invlaid JSON: {e}"))?;
+                        .map_err(|e| format!("invalid JSON: {e}"))?;
                     let filename = parsed["file_path"]
                         .as_str()
                         .ok_or("file_path missing")?;
                     let content = tokio::fs::read_to_string(filename).await?;
-                    // . Add each tool call result to your messages array.
                     message.push(json!({
-                        "role":"tool",
-                        "tool_call_id":first_tool_call["id"],
-                        "content":content
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": content
                     }));
                 },
                 "Write" => {
-                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
                     let parsed: serde_json::Value = serde_json::from_str(arg)
-                        .map_err(|e| format!("invlaid JSON: {e}"))?;
+                        .map_err(|e| format!("invalid JSON: {e}"))?;
                     let filename = parsed["file_path"]
                         .as_str()
                         .ok_or("file_path missing")?;
                     let content = parsed["content"]
                         .as_str()
-                        .ok_or("file_path missing")?;
-                       
+                        .ok_or("content missing")?;
                     tokio::fs::write(filename, content).await?;
-                    // . Add each tool call result to your messages array.
                     message.push(json!({
-                        "role":"tool",
-                        "tool_call_id":first_tool_call["id"],
-                        "content":content
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": content
                     }));
                 },
                 "Bash" => {
-                    let arg=   first_tool_call["function"]["arguments"].as_str().ok_or("Oops")?;
-                    let parsed: Value = serde_json::from_str(arg).map_err(|e| format!("invalid JSON: {e}"))?;
+                    let parsed: Value = serde_json::from_str(arg)
+                        .map_err(|e| format!("invalid JSON: {e}"))?;
                     let command = parsed["command"].as_str().ok_or("command missing")?;
-
                     let out = Command::new("sh").args(["-c", command]).output()?;
                     let stdout = String::from_utf8_lossy(&out.stdout);
                     let stderr = String::from_utf8_lossy(&out.stderr);
                     let content = format!("{}{}", stdout, stderr);
-
                     message.push(json!({
-                        "role":"tool",
-                        "tool_call_id":first_tool_call["id"],
+                        "role": "tool",
+                        "tool_call_id": call["id"],
                         "content": content
                     }));
-                }
-                _ => unimplemented!("Unssupported function"),
+                },
+                _ => unimplemented!("Unsupported function"),
             }
         }
     
